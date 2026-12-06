@@ -70,13 +70,18 @@ class ProcessorTests(unittest.TestCase):
                     process_biosignal(data, fs)
 
     def test_reference_recording(self):
-        signal = np.loadtxt(DATA / "raw_signal.txt")
-        reference = np.loadtxt(DATA / "reference_events.txt")
-        detected = np.array(process_biosignal(signal.tolist(), 500)["detected_events"])
-        distances = np.abs(detected[:, None] - reference[None, :])
-        self.assertEqual(len(detected), len(reference))
-        self.assertTrue(np.all(np.min(distances, axis=1) <= 0.05))
-        self.assertEqual(np.count_nonzero(np.min(distances, axis=0) <= 0.05), len(reference))
+        self._check_reference_recording(DATA, 500, 95)
+
+    def test_mitbih_reference_recording(self):
+        self._check_reference_recording(DATA / "mitbih_100", 360, 371)
+
+    def _check_reference_recording(self, directory, fs, expected_count):
+        signal = np.loadtxt(directory / "raw_signal.txt")
+        reference = np.loadtxt(directory / "reference_events.txt")
+        detected = np.array(process_biosignal(signal.tolist(), fs)["detected_events"])
+        self.assertEqual(len(reference), expected_count)
+        self.assertEqual(len(detected), expected_count)
+        np.testing.assert_allclose(detected, reference, atol=0.05, rtol=0)
 
 
 if __name__ == "__main__":

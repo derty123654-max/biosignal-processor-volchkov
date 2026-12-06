@@ -1,0 +1,21 @@
+{
+  "dataset": "MIT-BIH Arrhythmia Database 1.0.0",
+  "case_id": 100,
+  "track": "MLII",
+  "fs_hz": 360,
+  "unit": "mV",
+  "start_in_recording_s": 0.0,
+  "duration_s": 300.0,
+  "samples": 108000,
+  "expert_r_peaks": 371,
+  "beat_annotations": {
+    "N": 367,
+    "A": 4
+  },
+  "license": "Open Data Commons Attribution License v1.0",
+  "source_url": "https://physionet.org/content/mitdb/1.0.0/",
+  "doi": "10.13026/C2F305",
+  "annotations_url": "https://physionet.org/files/mitdb/1.0.0/100.atr",
+  "signal_url": "https://physionet.org/files/mitdb/1.0.0/100.dat",
+  "header_url": "https://physionet.org/files/mitdb/1.0.0/100.hea"
+}
