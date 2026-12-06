@@ -8,6 +8,8 @@ from wfdb.processing import gqrs_detect
 
 from config import (
     DEFAULT_FS,
+    DETECTOR_START_PADDING_SECONDS,
+    DETECTOR_END_PADDING_SECONDS,
     DETECTOR_SCALE_QUANTILE,
     FLATLINE_EPS,
     FILTER_ORDER,
@@ -56,7 +58,15 @@ def detect_events(filtered_data: np.ndarray, fs: float, **kwargs) -> list[float]
 
     # GQRS works in physical amplitude units; normalize only its input. Locate
     # the final R extremum in the actual filtered waveform, not its envelope.
-    candidates = gqrs_detect(sig=centered / scale, fs=fs)
+    # The initial baseline gives GQRS time to initialize. A reflected tail
+    # lets it finish detecting the last beat without a jump at the boundary.
+    pre = round(DETECTOR_START_PADDING_SECONDS * fs)
+    post = round(DETECTOR_END_PADDING_SECONDS * fs)
+    normalized = centered / scale
+    extended = np.pad(normalized, (0, post), mode="reflect")
+    extended = np.pad(extended, (pre, 0), mode="edge")
+    candidates = gqrs_detect(sig=extended, fs=fs) - pre
+    candidates = candidates[(candidates >= 0) & (candidates < data.size)]
     radius = max(1, round(R_SEARCH_SECONDS * fs))
     refractory = max(1, round(REFRACTORY_SECONDS * fs))
     peaks = []

@@ -1,0 +1,14 @@
+{
+  "dataset": "VitalDB 1.0.0 + VitalDB Arrhythmia 1.0.0",
+  "case_id": 846,
+  "track": "SNUADC/ECG_II",
+  "fs_hz": 500.0,
+  "unit": "mV",
+  "start_in_recording_s": 10846.68107383728,
+  "duration_s": 60.0,
+  "samples": 30000,
+  "expert_r_peaks": 95,
+  "license": "CC BY 4.0",
+  "source_url": "https://physionet.org/content/vitaldb/1.0.0/",
+  "annotations_url": "https://physionet.org/content/vitaldb-arrhythmia/1.0.0/"
+}

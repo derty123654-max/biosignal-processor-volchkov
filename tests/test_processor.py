@@ -1,0 +1,83 @@
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from signal_processor import filter_signal, detect_events, extract_features, process_biosignal
+
+DATA = Path(__file__).resolve().parents[1] / "test_data"
+
+
+def synthetic_ecg(fs=250, polarity=1):
+    t = np.arange(30 * fs) / fs
+    peaks = np.arange(1, 29, dtype=float)
+    x = sum(polarity * np.exp(-((t - peak) / 0.018) ** 2) for peak in peaks)
+    x += 0.15 * np.sin(2 * np.pi * 0.2 * t)
+    return x, peaks
+
+
+class ProcessorTests(unittest.TestCase):
+    def test_filter_frequency_selectivity(self):
+        fs = 250
+        t = np.arange(60 * fs) / fs
+        for hz, low, high in ((0.1, 0, 0.01), (10, 0.95, 1.05), (90, 0, 0.01)):
+            with self.subTest(hz=hz):
+                original = np.sin(2 * np.pi * hz * t)
+                result = filter_signal(original, fs)
+                ratio = np.std(result[5*fs:-5*fs]) / np.std(original[5*fs:-5*fs])
+                self.assertGreaterEqual(ratio, low)
+                self.assertLessEqual(ratio, high)
+
+    def test_filter_preserves_shape_and_input(self):
+        x, _ = synthetic_ecg()
+        old = x.copy()
+        y = filter_signal(x, 250)
+        self.assertEqual(y.shape, x.shape)
+        np.testing.assert_array_equal(x, old)
+
+    def test_r_peaks_multiple_sampling_rates_and_polarities(self):
+        for fs in (250, 500):
+            for polarity in (1, -1):
+                with self.subTest(fs=fs, polarity=polarity):
+                    x, expected = synthetic_ecg(fs, polarity)
+                    detected = detect_events(filter_signal(x, fs), fs)
+                    np.testing.assert_allclose(detected, expected, atol=0.012, rtol=0)
+
+    def test_rr_calculation(self):
+        result = extract_features(np.zeros(1500), [1.0, 1.8, 2.7, 3.8], 250)
+        self.assertAlmostEqual(result["sdnn_ms"], 152.75252316519465, places=7)
+        self.assertAlmostEqual(result["rmssd_ms"], 158.11388300841898, places=7)
+        self.assertEqual(result["rr_interval_count"], 3)
+
+    def test_r_peak_near_recording_boundary(self):
+        fs = 500
+        t = np.arange(20 * fs) / fs
+        expected = 0.12 + np.arange(20)
+        x = sum(np.exp(-((t - peak) / 0.018) ** 2) for peak in expected)
+        detected = detect_events(filter_signal(x, fs), fs)
+        np.testing.assert_allclose(detected, expected, atol=0.012, rtol=0)
+
+    def test_constant_signal(self):
+        result = process_biosignal([0.0] * 500, 250)
+        self.assertEqual(result["detected_events"], [])
+        self.assertIsNone(result["calculated_features"]["sdnn_ms"])
+        self.assertIsNone(result["calculated_features"]["rmssd_ms"])
+
+    def test_invalid_input(self):
+        for data, fs in (([0.0] * 500, 100), ([0.0] * 20, 250), ([float('nan')] * 500, 250), ([1e100] * 500, 250)):
+            with self.subTest(fs=fs):
+                with self.assertRaises(ValueError):
+                    process_biosignal(data, fs)
+
+    def test_reference_recording(self):
+        signal = np.loadtxt(DATA / "raw_signal.txt")
+        reference = np.loadtxt(DATA / "reference_events.txt")
+        detected = np.array(process_biosignal(signal.tolist(), 500)["detected_events"])
+        distances = np.abs(detected[:, None] - reference[None, :])
+        self.assertEqual(len(detected), len(reference))
+        self.assertTrue(np.all(np.min(distances, axis=1) <= 0.05))
+        self.assertEqual(np.count_nonzero(np.min(distances, axis=0) <= 0.05), len(reference))
+
+
+if __name__ == "__main__":
+    unittest.main()
