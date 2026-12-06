@@ -1,6 +1,5 @@
 fastapi==0.115.12
-uvicorn==0.34.3
-python-multipart==0.0.20
+uvicorn==0.54.0
 numpy==2.5.5
 scipy==1.18.1
 wfdb==4.3.1
