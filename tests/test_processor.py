@@ -75,6 +75,29 @@ class ProcessorTests(unittest.TestCase):
     def test_mitbih_reference_recording(self):
         self._check_reference_recording(DATA / "mitbih_100", 360, 371)
 
+    def test_biphasic_qrs_consistent_polarity(self):
+        fs = 500
+        t = np.arange(30 * fs) / fs
+        expected = np.arange(1.0, 29.0, 0.8)
+        x = np.zeros_like(t)
+        for idx, peak in enumerate(expected):
+            r_amp = 1.02 if idx % 2 == 0 else 0.98
+            s_amp = -0.98 if idx % 2 == 0 else -1.02
+            x += r_amp * np.exp(-((t - peak) / 0.010) ** 2)
+            x += s_amp * np.exp(-((t - (peak + 0.035)) / 0.010) ** 2)
+        result = process_biosignal(x.tolist(), fs)
+        self.assertEqual(result["calculated_features"]["r_peak_count"], len(expected))
+        self.assertLess(result["calculated_features"]["sdnn_ms"], 2.0)
+        self.assertLess(result["calculated_features"]["rmssd_ms"], 2.0)
+
+    def test_filter_custom_kwargs(self):
+        x, _ = synthetic_ecg(250)
+        y_default = filter_signal(x, 250)
+        y_narrow = filter_signal(x, 250, low_cutoff_hz=1.0, high_cutoff_hz=30.0, filter_order=2)
+        self.assertFalse(np.allclose(y_default, y_narrow))
+        with self.assertRaises(ValueError):
+            filter_signal(x, 250, low_cutoff_hz=40.0, high_cutoff_hz=20.0)
+
     def _check_reference_recording(self, directory, fs, expected_count):
         signal = np.loadtxt(directory / "raw_signal.txt")
         reference = np.loadtxt(directory / "reference_events.txt")

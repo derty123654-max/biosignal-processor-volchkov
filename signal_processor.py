@@ -40,9 +40,16 @@ def _validate(raw_data: np.ndarray, fs: float) -> np.ndarray:
 
 
 def filter_signal(raw_data: np.ndarray, fs: float, **kwargs) -> np.ndarray:
+    low_cutoff = float(kwargs.get("low_cutoff_hz", LOW_CUTOFF_HZ))
+    high_cutoff = float(kwargs.get("high_cutoff_hz", HIGH_CUTOFF_HZ))
+    order = int(kwargs.get("filter_order", FILTER_ORDER))
     data = _validate(raw_data, fs)
+    if not (math.isfinite(low_cutoff) and math.isfinite(high_cutoff)) or not 0 < low_cutoff < high_cutoff < fs / 2:
+        raise ValueError("Filter cutoffs must satisfy 0 < low_cutoff_hz < high_cutoff_hz < fs / 2")
+    if order < 1:
+        raise ValueError("filter_order must be a positive integer")
     sos = signal.butter(
-        FILTER_ORDER, (LOW_CUTOFF_HZ, HIGH_CUTOFF_HZ),
+        order, (low_cutoff, high_cutoff),
         btype="bandpass", fs=fs, output="sos",
     )
     return signal.sosfiltfilt(sos, data)
@@ -50,6 +57,10 @@ def filter_signal(raw_data: np.ndarray, fs: float, **kwargs) -> np.ndarray:
 
 def detect_events(filtered_data: np.ndarray, fs: float, **kwargs) -> list[float]:
     """Return R-peak timestamps in seconds, measured from the first sample."""
+    r_search_s = float(kwargs.get("r_search_seconds", R_SEARCH_SECONDS))
+    refractory_s = float(kwargs.get("refractory_seconds", REFRACTORY_SECONDS))
+    if not (math.isfinite(r_search_s) and r_search_s > 0 and math.isfinite(refractory_s) and refractory_s > 0):
+        raise ValueError("r_search_seconds and refractory_seconds must be positive finite numbers")
     data = _validate(filtered_data, fs)
     centered = data - np.median(data)
     scale = float(np.quantile(np.abs(centered), DETECTOR_SCALE_QUANTILE))
@@ -57,9 +68,9 @@ def detect_events(filtered_data: np.ndarray, fs: float, **kwargs) -> list[float]
         return []
 
     # GQRS works in physical amplitude units; normalize only its input. Locate
-    # the final R extremum in the actual filtered waveform, not its envelope.
-    # The initial baseline gives GQRS time to initialize. A reflected tail
-    # lets it finish detecting the last beat without a jump at the boundary.
+    # the final R extremum in the actual filtered waveform using a consistent
+    # dominant QRS polarity across the recording to avoid R/S flipping on
+    # biphasic complexes.
     pre = round(DETECTOR_START_PADDING_SECONDS * fs)
     post = round(DETECTOR_END_PADDING_SECONDS * fs)
     normalized = centered / scale
@@ -67,18 +78,34 @@ def detect_events(filtered_data: np.ndarray, fs: float, **kwargs) -> list[float]
     extended = np.pad(extended, (pre, 0), mode="edge")
     candidates = gqrs_detect(sig=extended, fs=fs) - pre
     candidates = candidates[(candidates >= 0) & (candidates < data.size)]
-    radius = max(1, round(R_SEARCH_SECONDS * fs))
-    refractory = max(1, round(REFRACTORY_SECONDS * fs))
+    if candidates.size == 0:
+        return []
+
+    radius = max(1, round(r_search_s * fs))
+    refractory = max(1, round(refractory_s * fs))
+
+    pos_extrema = []
+    neg_extrema = []
+    for candidate in candidates:
+        left = max(0, int(candidate) - radius)
+        right = min(data.size, int(candidate) + radius + 1)
+        if right <= left:
+            continue
+        seg = centered[left:right]
+        pos_extrema.append(float(np.max(seg)))
+        neg_extrema.append(float(np.max(-seg)))
+    polarity = 1.0 if np.median(pos_extrema) >= np.median(neg_extrema) else -1.0
+
     peaks = []
     for candidate in candidates:
         left = max(0, int(candidate) - radius)
         right = min(data.size, int(candidate) + radius + 1)
         if right <= left:
             continue
-        segment = data[left:right]
-        peak = left + int(np.argmax(np.abs(segment - np.median(segment))))
+        segment = polarity * centered[left:right]
+        peak = left + int(np.argmax(segment))
         if peaks and peak - peaks[-1] < refractory:
-            if abs(centered[peak]) > abs(centered[peaks[-1]]):
+            if polarity * centered[peak] > polarity * centered[peaks[-1]]:
                 peaks[-1] = peak
         else:
             peaks.append(peak)

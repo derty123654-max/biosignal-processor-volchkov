@@ -73,6 +73,8 @@ async def limit_upload(request: Request, call_next):
 
 
 def parse_signal(filename: str, contents: bytes, column: int, header: bool) -> list[float]:
+    if column < 0:
+        raise ValueError("Column index must be non-negative")
     if PurePath(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
         raise ValueError("Only .txt and .csv files are supported")
     try:

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 import numpy as np
 import requests
 
@@ -12,19 +13,22 @@ DATA = Path(__file__).resolve().parent
 
 
 def compare_peaks(detected, reference, tolerance=0.05):
-    i = j = matches = 0
+    used = set()
     errors = []
-    while i < len(reference) and j < len(detected):
-        delta = detected[j] - reference[i]
-        if delta < -tolerance:
-            j += 1
-        elif delta > tolerance:
-            i += 1
-        else:
-            matches += 1
-            errors.append(abs(delta))
-            i += 1
-            j += 1
+    det_arr = np.asarray(detected, dtype=float)
+    for ref_t in reference:
+        if det_arr.size == 0:
+            break
+        diffs = np.abs(det_arr - ref_t)
+        for j in np.argsort(diffs):
+            if diffs[j] > tolerance:
+                break
+            idx = int(j)
+            if idx not in used:
+                used.add(idx)
+                errors.append(float(diffs[j]))
+                break
+    matches = len(errors)
     return {"tp": matches, "fp": len(detected)-matches, "fn": len(reference)-matches,
             "precision": matches/len(detected) if len(detected) else None,
             "recall": matches/len(reference) if len(reference) else None,
@@ -69,25 +73,35 @@ def main():
     shown_peaks = peaks[peaks < end]
     indices = np.rint(shown_peaks*fs).astype(int)
     fig, axes = plt.subplots(2, 1, figsize=(12, 6), sharex=True, layout="constrained")
-    axes[0].plot(t[visible], raw[visible], color="#35566b", linewidth=0.9)
+    axes[0].plot(t[visible], raw[visible], color="#35566b", linewidth=0.9, label="Исходный сигнал")
     axes[0].set_title("Исходный сигнал ЭКГ")
     if reference is not None:
         shown_reference = reference[(reference >= 0) & (reference < end)]
         axes[0].scatter(shown_reference, np.interp(shown_reference, t, raw), marker="x", color="#853f13", s=31, label="Эталонные метки", zorder=3)
+    else:
+        axes[0].scatter(shown_peaks, raw[indices], c="#b02538", s=21, zorder=3)
     axes[1].plot(t[visible], cleaned[visible], color="#216856", linewidth=0.9, label="После фильтрации")
-    axes[1].scatter(shown_peaks, cleaned[indices], c="#b02538", s=21, label="R-пики", zorder=3)
+    axes[1].scatter(shown_peaks, cleaned[indices], c="#b02538", s=21, label="Обнаруженные R-пики", zorder=3)
     axes[1].set_title("Полосовой фильтр Баттерворта, 0,5–50 Гц")
     axes[1].set_xlabel("Время, с")
     raw_handles, raw_labels = axes[0].get_legend_handles_labels()
     filtered_handles, filtered_labels = axes[1].get_legend_handles_labels()
     fig.legend(raw_handles + filtered_handles, raw_labels + filtered_labels,
-               loc="outside lower center", ncol=3)
+               loc="outside lower center", ncol=4)
     for ax in axes:
         ax.set_ylabel("Амплитуда, мВ" if metadata and metadata.get("unit") == "mV" else "Амплитуда")
-        ax.grid(alpha=0.25)
+        ax.set_axisbelow(True)
+        if end <= 15:
+            ax.xaxis.set_major_locator(MultipleLocator(1.0))
+            ax.xaxis.set_minor_locator(MultipleLocator(0.2))
+        else:
+            ax.xaxis.set_minor_locator(AutoMinorLocator(5))
+        ax.yaxis.set_minor_locator(AutoMinorLocator(4))
+        ax.grid(which="major", color="#707070", linestyle="-", linewidth=0.7, alpha=0.6)
+        ax.grid(which="minor", color="#9c9c9c", linestyle=":", linewidth=0.6, alpha=0.65)
         ax.set_xlim(0, end)
     if metadata:
-        fig.suptitle(f"{metadata['dataset']} — запись {metadata['case_id']}, {metadata['track']}, {fs:g} Гц")
+        fig.suptitle(f"{metadata['dataset']} – запись № {metadata['case_id']}, {metadata['track']}, {fs:g} Гц")
     output = args.output_dir or (source_dir / "output" if metadata else DATA / "output")
     output.mkdir(parents=True, exist_ok=True)
     fig.savefig(output / "ecg_analysis.png", dpi=160)

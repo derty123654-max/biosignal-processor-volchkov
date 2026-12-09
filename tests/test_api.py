@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from fastapi.testclient import TestClient
 
-from app import app
+from app import app, parse_signal
 from config import MAX_UPLOAD_BYTES, MAX_MULTIPART_OVERHEAD_BYTES
 
 DATA = Path(__file__).resolve().parents[1] / "test_data"
@@ -61,6 +61,10 @@ class APITests(unittest.TestCase):
         self.assertEqual(self.client.get("/docs").status_code, 200)
         spec = self.client.get("/openapi.json").json()
         self.assertIn("multipart/form-data", spec["paths"]["/analyze"]["post"]["requestBody"]["content"])
+
+    def test_parse_signal_rejects_negative_column(self):
+        with self.assertRaises(ValueError):
+            parse_signal("signal.csv", b"1,2\n3,4\n", column=-1, header=False)
 
 
 if __name__ == "__main__":
